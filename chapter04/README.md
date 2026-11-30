@@ -7,7 +7,7 @@
 **파일**
 
 ```
-@Scheduled(cron = "0 0 10 * * ?", zone = "Asia/Seoul")
+@Scheduled(cron = "0 0/5 * * * ?")
 ```
 
 ## 서버가 생기면 바뀌는 것 세 가지
@@ -17,6 +17,25 @@
 ```
 -- Migration: add lesson_emoji column to lessons
 ALTER TABLE lessons ADD COLUMN lesson_emoji VARCHAR(10) NULL;
+```
+
+## 서버 한 대로 끝나지 않는다: S3, CloudFront, CloudWatch
+
+**파일**
+
+```
+GET https://api.wonynote.com/trainees/15
+```
+
+**파일**
+
+```
+{
+  "id": 15,
+  "name": "김지수",
+  "status": "ACTIVE",
+  "photoUrl": "https://storage.wonynote.com/trainees/15.jpg"
+}
 ```
 
 ## 기본 4-1. 서버가 필요한지 정하고 AWS 계정 만들기
@@ -84,6 +103,52 @@ ALTER USER 'myapp'@'%' IDENTIFIED BY '새비밀번호';
 이 앱에 서버를 붙이자. 회원과 수업 데이터를 서버에 저장하고 앱이 서버에서 읽어오게 해줘. 서버 프로젝트는 별도 폴더에 자바와 스프링 부트로 만들어줘. 데이터베이스는 방금 Docker로 띄운 MySQL을 써. 일단 내 맥에서 돌려보자.
 ```
 
+**파일**
+
+```
+CREATE TABLE trainees (
+  trainees_id     BIGINT AUTO_INCREMENT PRIMARY KEY,
+  trainees_name   VARCHAR(50) NOT NULL,
+  trainees_gender VARCHAR(10),
+  trainee_status  VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**파일**
+
+```
+CREATE TABLE lessons (
+  lessons_id   BIGINT AUTO_INCREMENT PRIMARY KEY,
+  trainees_id  BIGINT NOT NULL,
+  lesson_date  DATETIME NOT NULL,
+  lesson_memo  VARCHAR(500),
+  FOREIGN KEY (trainees_id) REFERENCES trainees (trainees_id)
+);
+```
+
+**AI에게** · 표 만들기.
+
+```text
+회원(이름, 성별, 상태, 등록 시각)과 수업(어느 회원의 수업인지, 수업 날짜와 시각, 메모)을 저장할 표를 만들어줘. 표를 만드는 SQL을 먼저 보여주고, 컬럼마다 왜 그 종류와 규칙으로 했는지 한 줄씩 설명해줘. 내가 확인하면 로컬 MySQL에 만들어줘.
+```
+
+**AI에게** · 기본 API 만들기.
+
+```text
+회원 API를 만들어줘. 목록 보기(GET /trainees), 한 명 보기(GET /trainees/{번호}), 등록(POST /trainees), 수정(PUT /trainees/{번호}), 삭제(DELETE /trainees/{번호}). 다 만들면 API마다 주소, 보내는 내용, 돌아오는 답의 예를 표로 정리해줘. 앱의 회원 화면도 폰 안이 아니라 이 API로 저장하고 읽게 바꿔줘.
+```
+
+**파일**
+
+```
+@PostMapping("/trainees")
+public Trainee create(@RequestBody Trainee request) {
+    Trainee saved = traineeRepository.save(request);
+    return saved;
+}
+```
+
 **AI에게**
 
 ```text
@@ -124,6 +189,25 @@ ALTER USER 'myapp'@'%' IDENTIFIED BY '새비밀번호';
 
 ## 기본 4-4. 운영 서버 만들기: EC2에 서버 올리기
 
+**터미널**
+
+```bash
+sudo growpart /dev/nvme0n1 1
+sudo xfs_growfs -d /
+```
+
+**AI에게** · 디스크가 찼을 때.
+
+```text
+운영 서버 디스크가 얼마나 찼는지 확인해줘. 무엇이 용량을 많이 쓰는지 폴더별로 알려줘. 지워도 되는 것(오래된 로그, 빌드 파일)과 지우면 안 되는 것(데이터베이스 파일)을 나눠서 알려주고, 지우기 전에 나에게 먼저 물어봐.
+```
+
+**AI에게**
+
+```text
+EBS 볼륨을 콘솔에서 40GB로 늘렸어. 서버 안에서 늘어난 공간을 쓰게 해줘. 디스크 이름과 파일 시스템 종류부터 확인하고, 명령마다 무슨 일을 하는지 한 줄씩 설명해줘.
+```
+
 **AI에게** · 운영 서버에 서버 설치하기.
 
 ```text
@@ -139,7 +223,29 @@ EC2 인스턴스를 하나 만들었어. 주소는 [IP], 키 파일은 [경로].
 **AI에게** · git과 deploy key.
 
 ```text
-EC2 인스턴스에 git을 설치하고, 깃허브의 서버 저장소를 받을 수 있게 읽기 전용 deploy key를 만들어줘. 깃허브 화면에서 내가 붙여 넣을 공개 키와 순서를 알려줘.
+EC2 인스턴스에 git을 설치하고, 깃허브의 서버 저장소를 받을 수 있게 읽기 전용 deploy key를 만들어줘. 공개 키만 화면에 보여주고, 깃허브의 어느 화면에 어떻게 붙여 넣는지 순서대로 알려줘. 내가 등록했다고 말하면 코드를 받아서 폴더가 생겼는지 확인해줘.
+```
+
+**터미널**
+
+```bash
+sudo dnf install -y https://dev.mysql.com/get/mysql80-community-release-el9-1.noarch.rpm
+sudo dnf install -y mysql-community-server
+sudo systemctl enable --now mysqld
+sudo grep 'temporary password' /var/log/mysqld.log
+```
+
+**AI에게** · 운영 서버에 MySQL 설치.
+
+```text
+운영 서버(ssh myapp-prod)에 MySQL 8.0을 설치해줘. 서버 컴퓨터를 다시 켜도 자동으로 켜지게 하고, 앱 서버가 쓸 데이터베이스(myapp)와 계정(myapp, localhost에서만 접속)을 만들어줘. 3306번 포트는 밖에서 접속하지 못하게 둬. root와 myapp의 비밀번호는 네가 정하거나 화면에 출력하지 말고, 내가 직접 입력할 차례가 되면 알려줘. 다 되면 로컬에서 만든 표를 운영에도 똑같이 만들어줘.
+```
+
+**터미널**
+
+```bash
+ssh myapp-prod
+mysql -u myapp -p myapp
 ```
 
 **파일**
@@ -149,6 +255,12 @@ Host myapp-prod
   HostName 203.0.113.10
   User ec2-user
   IdentityFile ~/.ssh/myapp-prod.pem
+```
+
+**AI에게** · 접속 정보 저장하기.
+
+```text
+EC2 접속 키 파일이 [경로]에 있어. 이 파일을 ~/.ssh 폴더로 옮기고 나만 읽을 수 있게 권한을 바꿔줘. 그리고 ssh myapp-prod만 쳐도 접속되게 ~/.ssh/config에 등록해줘. 서버 주소는 [탄력적 IP], 사용자는 ec2-user야. 키 파일의 내용은 열어 보지 마. 다 되면 접속이 되는지 확인해줘.
 ```
 
 **AI에게**
@@ -195,6 +307,29 @@ Host myapp-prod
 앱의 서버 주소를 https://api.[이름]으로 바꿔줘. 그리고 앱에서 회원을 하나 등록해서 운영 서버에 저장되는지 확인해줘.
 ```
 
+**파일**
+
+```
+server {
+    server_name api.myfirstapp.com;
+    location / {
+        proxy_pass http://localhost:8080;
+    }
+}
+```
+
+**AI에게** · nginx와 Let's Encrypt로.
+
+```text
+운영 서버에 nginx를 설치하고 api.[이름]으로 들어온 요청을 8080번 포트의 서버 프로그램으로 넘기게 설정해줘. Let's Encrypt 인증서를 certbot으로 받아서 HTTPS를 붙이고, http로 들어온 요청은 https로 돌려보내줘. 인증서가 자동으로 갱신되는지도 확인해줘. 메일 주소 입력이나 약관 동의처럼 내가 해야 하는 단계가 나오면 멈추고 알려줘.
+```
+
+**AI에게** · 로드밸런서로.
+
+```text
+AWS 콘솔에서 로드밸런서(ALB)에 ACM 인증서를 붙여서 api.[이름]에 HTTPS를 붙이려고 해. 인증서 요청, 대상 그룹, 로드밸런서, Route 53 레코드, 보안 그룹까지 내가 누를 순서를 하나씩 알려줘. 단계마다 내가 화면을 캡처해서 보여줄 테니 맞게 했는지 확인해줘.
+```
+
 **AI에게**
 
 ```text
@@ -227,6 +362,25 @@ AWS Backup으로 이 EC2를 매일 백업하고 7일 보관하게 설정하려�
 keystore.properties
 ```
 
+**파일**
+
+```
+개발용  http://localhost:8080
+운영용  https://api.wonynote.com
+```
+
+**파일**
+
+```
+WONY_APP_ENV=development
+```
+
+**AI에게** · 로컬과 운영 나누기.
+
+```text
+앱이 개발할 때는 로컬 서버(http://localhost:8080)로, 스토어에 올린 앱은 운영 서버(https://api.[이름])로 요청을 보내게 해줘. 내 맥에만 있는 .env.local 파일로 개발용을 켜고, 이 파일은 깃허브에 올라가지 않게 해줘. 스토어용 빌드는 이 파일이 있어도 항상 운영 서버를 쓰게 고정해줘. 지금 앱이 어느 서버를 보고 있는지 확인하는 방법도 알려줘.
+```
+
 **AI에게**
 
 ```text
@@ -237,6 +391,26 @@ keystore.properties
 
 ```text
 코드 안에 직접 적힌 시크릿 키는 환경 변수나 설정 파일로 빼줘. 운영 서버에서는 AWS Secrets Manager에서 읽게 해줘.
+```
+
+**파일**
+
+```
+username: myapp
+password: 여기에-실제-비밀번호
+```
+
+**파일**
+
+```
+username: ${db.username}
+password: ${db.password}
+```
+
+**AI에게** · Secrets Manager로 옮기기.
+
+```text
+운영 서버의 시크릿 키(DB 비밀번호, 로그인 토큰 서명 키, AI 키)를 AWS Secrets Manager의 myapp/prod에서 읽게 바꿔줘. 설정 파일에는 값 대신 이름만 남기고, 내 맥에서는 홈 폴더의 설정 파일에서 읽게 해줘. EC2 인스턴스에 붙일 IAM 역할은 myapp/prod 하나만 읽을 수 있게 정책을 써줘. 값은 내가 콘솔에서 직접 넣을 테니 너는 넣어야 할 이름 목록만 알려줘.
 ```
 
 **AI에게** · 막혔을 때.
