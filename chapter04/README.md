@@ -263,6 +263,19 @@ Host myapp-prod
 EC2 접속 키 파일이 [경로]에 있어. 이 파일을 ~/.ssh 폴더로 옮기고 나만 읽을 수 있게 권한을 바꿔줘. 그리고 ssh myapp-prod만 쳐도 접속되게 ~/.ssh/config에 등록해줘. 서버 주소는 [탄력적 IP], 사용자는 ec2-user야. 키 파일의 내용은 열어 보지 마. 다 되면 접속이 되는지 확인해줘.
 ```
 
+**터미널**
+
+```bash
+ssh myapp-prod
+cd myapp-server
+git pull
+./gradlew build
+ps -ef | grep java
+kill [번호]
+nohup java -jar -Dspring.profiles.active=prod build/libs/myapp-server.jar > app.log 2>&1 &
+tail -f app.log
+```
+
 **AI에게**
 
 ```text
