@@ -1,0 +1,4 @@
+- launchApp
+- tapOn: ".*회원"
+- assertVisible: ".*이름.*검색.*"
+- tapOn: ".*설정"
